@@ -1,7 +1,12 @@
-// Vercel Serverless Function for sending fraud report emails
-// This file should be placed in: /api/submit-fraud-report.js
-
 export default async function handler(req, res) {
+  // Handle OPTIONS request for CORS
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    return res.status(200).end();
+  }
+
   // Only allow POST requests
   if (req.method !== 'POST') {
     return res.status(405).json({ success: false, message: 'Method not allowed' });
@@ -24,9 +29,18 @@ export default async function handler(req, res) {
       complaints
     } = req.body;
 
-    // Your email configuration
-    const YOUR_EMAIL = process.env.YOUR_EMAIL; // We'll set this in Vercel dashboard
-    const RESEND_API_KEY = process.env.RESEND_API_KEY; // We'll use Resend.com for sending
+    // Get environment variables
+    const YOUR_EMAIL = process.env.YOUR_EMAIL;
+    const RESEND_API_KEY = process.env.RESEND_API_KEY;
+
+    // Check if environment variables are set
+    if (!YOUR_EMAIL || !RESEND_API_KEY) {
+      console.error('Missing environment variables');
+      return res.status(500).json({ 
+        success: false, 
+        message: 'Server configuration error' 
+      });
+    }
 
     // Create email content
     const emailBody = `
@@ -57,7 +71,7 @@ Submitted on: ${new Date().toLocaleString()}
     `;
 
     // Send email using Resend API
-    const response = await fetch('https://api.resend.com/emails', {
+    const emailResponse = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${RESEND_API_KEY}`,
@@ -71,20 +85,25 @@ Submitted on: ${new Date().toLocaleString()}
       })
     });
 
-    if (response.ok) {
-      return res.status(200).json({ 
-        success: true, 
-        message: 'Report submitted successfully' 
-      });
-    } else {
-      throw new Error('Failed to send email');
+    const emailResult = await emailResponse.json();
+
+    if (!emailResponse.ok) {
+      console.error('Resend API error:', emailResult);
+      throw new Error(emailResult.message || 'Failed to send email');
     }
 
+    console.log('Email sent successfully:', emailResult);
+    
+    return res.status(200).json({ 
+      success: true, 
+      message: 'Report submitted successfully' 
+    });
+
   } catch (error) {
-    console.error('Error:', error);
+    console.error('Error in handler:', error);
     return res.status(500).json({ 
       success: false, 
-      message: 'Failed to submit report' 
+      message: error.message || 'Failed to submit report' 
     });
   }
 }
